@@ -260,7 +260,7 @@ function Get-RequiredColumns {
 }
 
 function Test-CsvSchema {
-    param([Parameter(Mandatory)] $FirstRow)
+    param([Parameter(Mandatory)] $FirstRow, [bool]$RequireApprovalColumn = $true)
     if ($null -eq $FirstRow) {
         throw "Input CSV is empty."
     }
@@ -276,6 +276,15 @@ function Test-CsvSchema {
             $missing += "$r (any of: $($alts -join ', '))"
         }
     }
+
+    # Validate Approved column presence when RequireApproval is enabled
+    if ($RequireApprovalColumn) {
+        $approvalAlts = @('Approved', 'Approval', 'Status')
+        if (-not ($approvalAlts | Where-Object { $cols -contains $_ })) {
+            $missing += "Approved (any of: $($approvalAlts -join ', ')) - required when -RequireApproval is true"
+        }
+    }
+
     if ($missing.Count -gt 0) {
         throw "Recommendations CSV is missing required column(s): $($missing -join '; ')"
     }
@@ -414,7 +423,7 @@ $rows = Import-Csv -Path $RecommendationsCsv
 if (-not $rows -or $rows.Count -eq 0) {
     throw "Recommendations CSV contains no rows."
 }
-Test-CsvSchema -FirstRow $rows[0]
+Test-CsvSchema -FirstRow $rows[0] -RequireApprovalColumn ($RequireApproval -and -not $Rollback)
 Write-Info "Loaded $($rows.Count) row(s). Mode: $Mode."
 
 $logs = Get-LogPaths -Directory $LogDirectory -Mode $Mode
@@ -557,6 +566,7 @@ foreach ($g in $grouped) {
             $status = 'Planned'
             $errorMsg = ''
             $actualOld = $null
+            $item = $null
 
             try {
                 $item = Resolve-ListItem -SiteUrl $siteUrl -ListTitle $listTitle `
@@ -581,7 +591,7 @@ foreach ($g in $grouped) {
                         ListTitle        = $listTitle
                         ItemId           = $item.Id
                         FieldInternalName = $field
-                        CurrentValue     = "$actualOld"
+                        CurrentValue     = "$newValue"
                         RecommendedValue = "$actualOld"
                         Approved         = 'true'
                         BatchId          = $batchId
@@ -593,8 +603,13 @@ foreach ($g in $grouped) {
                     if ($PSCmdlet.ShouldProcess(
                         "$siteUrl :: $($item.Id) [$field]",
                         "Set '$actualOld' -> '$newValue'")) {
-                        Set-PnPListItem -List $listTitle -Identity $item.Id `
-                            -Values @{ $field = $newValue } -ErrorAction Stop | Out-Null
+                        if ($listTitle) {
+                            Set-PnPListItem -List $listTitle -Identity $item.Id `
+                                -Values @{ $field = $newValue } -ErrorAction Stop | Out-Null
+                        } else {
+                            Set-PnPListItem -Identity $item.Id `
+                                -Values @{ $field = $newValue } -ErrorAction Stop | Out-Null
+                        }
                         $status = 'Applied'
                         $totalApplied++
                     }
@@ -654,9 +669,12 @@ $summary = @(
     "Skipped:          $totalSkipped (plus $($rows.Count - $filtered.Count) pre-filtered)",
     "Batch size:       $BatchSize",
     "Batches run:      $batchIndex",
-    "Change log:       $($logs.ChangeLog)",
-    if (-not $Rollback) { "Rollback CSV:     $($logs.Rollback)" } else { '' }
-) | Where-Object { $_ -ne '' }
+    "Change log:       $($logs.ChangeLog)"
+)
+
+if (-not $Rollback) {
+    $summary += "Rollback CSV:     $($logs.Rollback)"
+}
 
 Set-Content -Path $logs.Summary -Value $summary -Encoding UTF8
 $summary | ForEach-Object { Write-Info $_ }

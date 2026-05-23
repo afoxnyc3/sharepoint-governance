@@ -53,7 +53,7 @@ column-name variants; the relevant columns are:
 
 | Column | Aliases | Required | Notes |
 | --- | --- | --- | --- |
-| `Approved` | `Approval`, `Status` | yes (unless `-RequireApproval:$false`) | Truthy values: `true`, `yes`, `y`, `1`, `approved`. |
+| `Approved` | `Approval`, `Status` | optional (required when `-RequireApproval` is true, the default) | Missing values are treated as "Not approved". Truthy values: `true`, `yes`, `y`, `1`, `approved`. |
 | `SiteUrl` |  | yes | Absolute URL to the site. |
 | `ItemUrl` | `FileUrl`, `FolderUrl`, `Url`, `ServerRelativeUrl` | recommended | Used when `ListTitle` + `ItemId` are absent. |
 | `ListTitle` | `Library`, `List`, `ListName` | recommended | Faster lookup path. |
